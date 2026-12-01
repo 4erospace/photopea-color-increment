@@ -1,0 +1,93 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body {
+      background: #292929;
+      color: white;
+      font: 13px Arial;
+      padding: 12px;
+    }
+
+    button, input, select {
+      margin: 6px 0;
+      padding: 6px;
+    }
+
+    button {
+      width: 100%;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <h3>Color Increment</h3>
+
+  <label>
+    <input type="checkbox" id="enabled" checked>
+    Enable color increment
+  </label>
+
+  <p>Increment amount:</p>
+  <input id="amount" type="number" value="1" min="1" max="255">
+
+  <p>Channel to increment:</p>
+  <select id="channel">
+    <option value="red">Red</option>
+    <option value="green">Green</option>
+    <option value="blue">Blue</option>
+  </select>
+
+  <button id="fill">Fill Selection</button>
+
+  <script>
+    document.getElementById("fill").onclick = function() {
+      const enabled =
+        document.getElementById("enabled").checked;
+
+      const amount = Math.max(0, Math.min(
+        255,
+        Number(document.getElementById("amount").value) || 0
+      ));
+
+      const channel =
+        document.getElementById("channel").value;
+
+      const script = `
+        var doc = app.activeDocument;
+        var color = app.foregroundColor;
+
+        doc.selection.fill(color);
+
+        ${enabled ? `
+          var newColor = new SolidColor();
+
+          var r = color.rgb.red;
+          var g = color.rgb.green;
+          var b = color.rgb.blue;
+
+          if ("${channel}" === "red")
+            r = Math.min(255, r + ${amount});
+
+          if ("${channel}" === "green")
+            g = Math.min(255, g + ${amount});
+
+          if ("${channel}" === "blue")
+            b = Math.min(255, b + ${amount});
+
+          newColor.rgb.red = r;
+          newColor.rgb.green = g;
+          newColor.rgb.blue = b;
+
+          app.foregroundColor = newColor;
+        ` : ""}
+      `;
+
+      window.parent.postMessage(script, "*");
+    };
+  </script>
+
+</body>
+</html>
