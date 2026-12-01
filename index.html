@@ -3,28 +3,18 @@
 <html>
 <head>
 <meta charset="UTF-8">
-<title>Photopea Color Increment</title>
-
+<title>Color Increment</title>
 <style>
   body {
-    background: #252525;
+    background: #292929;
     color: #eee;
-    font-family: Arial, sans-serif;
-    font-size: 13px;
+    font: 14px Arial, sans-serif;
     padding: 14px;
   }
 
-  h3 {
-    margin-top: 0;
-  }
-
-  .setting {
-    margin: 15px 0;
-  }
-
-  input[type="number"] {
-    width: 75px;
-    padding: 6px;
+  input[type="number"], input[type="text"] {
+    width: 100px;
+    padding: 7px;
     background: #383838;
     color: white;
     border: 1px solid #555;
@@ -32,176 +22,165 @@
   }
 
   button {
+    display: block;
     width: 100%;
-    padding: 10px;
-    margin-top: 10px;
+    padding: 11px;
+    margin-top: 12px;
     background: #2879d0;
     color: white;
     border: 0;
     border-radius: 5px;
     cursor: pointer;
-    font-weight: bold;
-  }
-
-  button:hover {
-    background: #388be5;
   }
 
   #status {
-    color: #aaa;
     margin-top: 12px;
-    font-size: 12px;
+    color: #aaa;
+    overflow-wrap: anywhere;
   }
 
-  .color-preview {
-    font-family: monospace;
-    font-size: 17px;
-    margin: 12px 0;
+  .hint {
+    color: #999;
+    font-size: 12px;
   }
 </style>
 </head>
-
 <body>
 
 <h3>Color Increment</h3>
 
-<div class="setting">
-  <label>
-    <input type="checkbox" id="enabled" checked>
-    Enable increment
-  </label>
-</div>
+<label>
+  <input type="checkbox" id="enabled" checked>
+  Enable color increment
+</label>
 
-<div class="setting">
-  <label for="amount">Increment amount:</label><br>
-  <input
-    type="number"
-    id="amount"
-    value="1"
-    min="1"
-    max="16777215"
-    step="1"
-  >
-</div>
+<p>HEX increment amount:</p>
+<input type="number" id="amount"
+       value="1" min="1" max="16777215">
 
-<div class="setting">
+<p>
   <label>
     <input type="checkbox" id="wrap" checked>
     Wrap around at #FFFFFF
   </label>
-</div>
+</p>
 
-<div class="color-preview">
-  HEX increment mode
-</div>
+<hr style="border-color:#444">
 
-<button id="fill">Fill Selection</button>
+<h4>Keyboard shortcuts</h4>
+
+<p>Fill shortcut:</p>
+<input type="text" id="shortcut" value="f"
+       maxlength="1">
+
+<p class="hint">
+  Click the field and type a single key.
+  The plugin must have focus for shortcuts to work.
+</p>
+
+<button id="fill">Fill + Increment</button>
 
 <div id="status">Ready.</div>
 
 <script>
-const enabled = document.getElementById("enabled");
-const amount = document.getElementById("amount");
-const wrap = document.getElementById("wrap");
-const status = document.getElementById("status");
-const fillButton = document.getElementById("fill");
+const $ = id => document.getElementById(id);
 
-fillButton.addEventListener("click", function() {
+let busy = false;
 
-  const incrementEnabled = enabled.checked;
+function runFill() {
+  if (busy) return;
 
-  const increment = Math.max(
-    1,
-    Math.min(
-      0xFFFFFF,
-      Math.floor(Number(amount.value) || 1)
-    )
-  );
+  const enabled = $("enabled").checked;
+  const amount = Math.max(1, Math.min(
+    0xFFFFFF,
+    Math.floor(Number($("amount").value) || 1)
+  ));
+  const wrap = $("wrap").checked;
 
-  const shouldWrap = wrap.checked;
-
-  // This script runs inside Photopea.
   const script = `
-    (function() {
-      try {
-        var doc = app.activeDocument;
+    try {
+      var doc = app.activeDocument;
+      if (!doc) throw new Error("No document open.");
 
-        if (!doc) {
-          throw new Error("No document is open.");
+      var color = app.foregroundColor;
+
+      var value =
+        (Math.round(color.rgb.red) << 16) |
+        (Math.round(color.rgb.green) << 8) |
+        Math.round(color.rgb.blue);
+
+      // Fill the current Magic Wand selection.
+      doc.selection.fill(color);
+
+      ${enabled ? `
+        var next = value + ${amount};
+        ${wrap
+          ? "next = next % 0x1000000;"
+          : "next = Math.min(next, 0xFFFFFF);"
         }
 
-        // Capture the current foreground color.
-        var color = app.foregroundColor;
+        var newColor = new SolidColor();
+        newColor.rgb.red = (next >> 16) & 255;
+        newColor.rgb.green = (next >> 8) & 255;
+        newColor.rgb.blue = next & 255;
 
-        var r = Math.round(color.rgb.red);
-        var g = Math.round(color.rgb.green);
-        var b = Math.round(color.rgb.blue);
+        app.foregroundColor = newColor;
 
-        var hexValue =
-          (r << 16) | (g << 8) | b;
-
-        // Fill the current selection with the
-        // ORIGINAL foreground color.
-        doc.selection.fill(color);
-
-        // Increment the foreground color afterwards.
-        if (${incrementEnabled}) {
-
-          var nextValue = hexValue + ${increment};
-
-          if (${shouldWrap}) {
-            nextValue = nextValue % 0x1000000;
-          } else {
-            nextValue = Math.min(
-              nextValue,
-              0xFFFFFF
-            );
-          }
-
-          var newColor = new SolidColor();
-
-          newColor.rgb.red =
-            (nextValue >> 16) & 255;
-
-          newColor.rgb.green =
-            (nextValue >> 8) & 255;
-
-          newColor.rgb.blue =
-            nextValue & 255;
-
-          app.foregroundColor = newColor;
-
-          app.echoToOE(
-            "Filled! Next color: #" +
-            ("000000" + nextValue.toString(16))
-              .slice(-6).toUpperCase()
-          );
-
-        } else {
-          app.echoToOE("Filled! Increment disabled.");
-        }
-
-      } catch (e) {
-        app.echoToOE("ERROR: " + e.message);
-      }
-    })();
+        app.echoToOE(
+          "CI_STATUS:Filled! Next: #" +
+          ("000000" + next.toString(16)).slice(-6).toUpperCase()
+        );
+      ` : `
+        app.echoToOE("CI_STATUS:Filled! Increment disabled.");
+      `}
+    } catch(e) {
+      app.echoToOE("CI_STATUS:ERROR - " + e.message);
+    }
   `;
 
-  status.textContent = "Processing...";
+  busy = true;
+  $("fill").disabled = true;
+  $("fill").textContent = "Filling...";
+  $("status").textContent = "Processing...";
 
-  // Send the script to Photopea.
   window.parent.postMessage(script, "*");
+}
+
+$("fill").addEventListener("click", runFill);
+
+// Keyboard shortcut.
+document.addEventListener("keydown", function(e) {
+  const shortcut = $("shortcut").value.toLowerCase();
+
+  if (!shortcut || e.repeat) return;
+
+  // Don't trigger while editing an input.
+  if (
+    e.target.tagName === "INPUT" ||
+    e.target.tagName === "TEXTAREA" ||
+    e.target.isContentEditable
+  ) return;
+
+  if (
+    e.key.toLowerCase() === shortcut &&
+    !e.ctrlKey && !e.altKey && !e.metaKey
+  ) {
+    e.preventDefault();
+    runFill();
+  }
 });
 
-// Receive status messages from Photopea.
-window.addEventListener("message", function(event) {
-  if (typeof event.data === "string") {
-    if (
-      event.data.startsWith("Filled!") ||
-      event.data.startsWith("ERROR:")
-    ) {
-      status.textContent = event.data;
-    }
+// Listen for Photopea status messages.
+window.addEventListener("message", function(e) {
+  if (e.source !== window.parent) return;
+
+  if (typeof e.data === "string" &&
+      e.data.startsWith("CI_STATUS:")) {
+    $("status").textContent = e.data.slice(10);
+
+    busy = false;
+    $("fill").disabled = false;
+    $("fill").textContent = "Fill + Increment";
   }
 });
 </script>
