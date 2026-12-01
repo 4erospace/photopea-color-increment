@@ -2,92 +2,209 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <style>
-    body {
-      background: #292929;
-      color: white;
-      font: 13px Arial;
-      padding: 12px;
-    }
+<meta charset="UTF-8">
+<title>Photopea Color Increment</title>
 
-    button, input, select {
-      margin: 6px 0;
-      padding: 6px;
-    }
+<style>
+  body {
+    background: #252525;
+    color: #eee;
+    font-family: Arial, sans-serif;
+    font-size: 13px;
+    padding: 14px;
+  }
 
-    button {
-      width: 100%;
-      cursor: pointer;
-    }
-  </style>
+  h3 {
+    margin-top: 0;
+  }
+
+  .setting {
+    margin: 15px 0;
+  }
+
+  input[type="number"] {
+    width: 75px;
+    padding: 6px;
+    background: #383838;
+    color: white;
+    border: 1px solid #555;
+    border-radius: 4px;
+  }
+
+  button {
+    width: 100%;
+    padding: 10px;
+    margin-top: 10px;
+    background: #2879d0;
+    color: white;
+    border: 0;
+    border-radius: 5px;
+    cursor: pointer;
+    font-weight: bold;
+  }
+
+  button:hover {
+    background: #388be5;
+  }
+
+  #status {
+    color: #aaa;
+    margin-top: 12px;
+    font-size: 12px;
+  }
+
+  .color-preview {
+    font-family: monospace;
+    font-size: 17px;
+    margin: 12px 0;
+  }
+</style>
 </head>
+
 <body>
 
-  <h3>Color Increment</h3>
+<h3>Color Increment</h3>
 
+<div class="setting">
   <label>
     <input type="checkbox" id="enabled" checked>
-    Enable color increment
+    Enable increment
   </label>
+</div>
 
-  <p>Increment amount:</p>
-  <input id="amount" type="number" value="1" min="1" max="255">
+<div class="setting">
+  <label for="amount">Increment amount:</label><br>
+  <input
+    type="number"
+    id="amount"
+    value="1"
+    min="1"
+    max="16777215"
+    step="1"
+  >
+</div>
 
-  <p>Channel to increment:</p>
-  <select id="channel">
-    <option value="red">Red</option>
-    <option value="green">Green</option>
-    <option value="blue">Blue</option>
-  </select>
+<div class="setting">
+  <label>
+    <input type="checkbox" id="wrap" checked>
+    Wrap around at #FFFFFF
+  </label>
+</div>
 
-  <button id="fill">Fill Selection</button>
+<div class="color-preview">
+  HEX increment mode
+</div>
 
-  <script>
-    document.getElementById("fill").onclick = function() {
-      const enabled =
-        document.getElementById("enabled").checked;
+<button id="fill">Fill Selection</button>
 
-      const amount = Math.max(0, Math.min(
-        255,
-        Number(document.getElementById("amount").value) || 0
-      ));
+<div id="status">Ready.</div>
 
-      const channel =
-        document.getElementById("channel").value;
+<script>
+const enabled = document.getElementById("enabled");
+const amount = document.getElementById("amount");
+const wrap = document.getElementById("wrap");
+const status = document.getElementById("status");
+const fillButton = document.getElementById("fill");
 
-      const script = `
+fillButton.addEventListener("click", function() {
+
+  const incrementEnabled = enabled.checked;
+
+  const increment = Math.max(
+    1,
+    Math.min(
+      0xFFFFFF,
+      Math.floor(Number(amount.value) || 1)
+    )
+  );
+
+  const shouldWrap = wrap.checked;
+
+  // This script runs inside Photopea.
+  const script = `
+    (function() {
+      try {
         var doc = app.activeDocument;
+
+        if (!doc) {
+          throw new Error("No document is open.");
+        }
+
+        // Capture the current foreground color.
         var color = app.foregroundColor;
 
+        var r = Math.round(color.rgb.red);
+        var g = Math.round(color.rgb.green);
+        var b = Math.round(color.rgb.blue);
+
+        var hexValue =
+          (r << 16) | (g << 8) | b;
+
+        // Fill the current selection with the
+        // ORIGINAL foreground color.
         doc.selection.fill(color);
 
-        ${enabled ? `
+        // Increment the foreground color afterwards.
+        if (${incrementEnabled}) {
+
+          var nextValue = hexValue + ${increment};
+
+          if (${shouldWrap}) {
+            nextValue = nextValue % 0x1000000;
+          } else {
+            nextValue = Math.min(
+              nextValue,
+              0xFFFFFF
+            );
+          }
+
           var newColor = new SolidColor();
 
-          var r = color.rgb.red;
-          var g = color.rgb.green;
-          var b = color.rgb.blue;
+          newColor.rgb.red =
+            (nextValue >> 16) & 255;
 
-          if ("${channel}" === "red")
-            r = Math.min(255, r + ${amount});
+          newColor.rgb.green =
+            (nextValue >> 8) & 255;
 
-          if ("${channel}" === "green")
-            g = Math.min(255, g + ${amount});
-
-          if ("${channel}" === "blue")
-            b = Math.min(255, b + ${amount});
-
-          newColor.rgb.red = r;
-          newColor.rgb.green = g;
-          newColor.rgb.blue = b;
+          newColor.rgb.blue =
+            nextValue & 255;
 
           app.foregroundColor = newColor;
-        ` : ""}
-      `;
 
-      window.parent.postMessage(script, "*");
-    };
-  </script>
+          app.echoToOE(
+            "Filled! Next color: #" +
+            ("000000" + nextValue.toString(16))
+              .slice(-6).toUpperCase()
+          );
+
+        } else {
+          app.echoToOE("Filled! Increment disabled.");
+        }
+
+      } catch (e) {
+        app.echoToOE("ERROR: " + e.message);
+      }
+    })();
+  `;
+
+  status.textContent = "Processing...";
+
+  // Send the script to Photopea.
+  window.parent.postMessage(script, "*");
+});
+
+// Receive status messages from Photopea.
+window.addEventListener("message", function(event) {
+  if (typeof event.data === "string") {
+    if (
+      event.data.startsWith("Filled!") ||
+      event.data.startsWith("ERROR:")
+    ) {
+      status.textContent = event.data;
+    }
+  }
+});
+</script>
 
 </body>
 </html>
